@@ -173,3 +173,31 @@ model NewsSentimentCache {
   @@index([symbol])
   @@index([lastUpdated])
 }
+
+// ============================================
+// COMMUNITY SENTIMENT CACHE
+// ============================================
+
+model CommunitySentimentCache {
+  id                String   @id @default(cuid())
+  symbol            String
+  period            String   // "24h", "7d", "30d"
+  total             Int      // total post count
+  bullishCount      Int
+  bullishPercent    Float
+  bearishCount      Int
+  bearishPercent    Float
+  neutralCount      Int
+  neutralPercent    Float
+  qualityPostCount  Int
+  summary           String?  @db.Text
+  keyThemes         Json?
+  sentimentStrength String?
+  confidence        String?
+  lastUpdated       DateTime @updatedAt
+  createdAt         DateTime @default(now())
+
+  @@unique([symbol, period])  // One cache entry per symbol+period combo
+  @@index([symbol])
+  @@index([lastUpdated])
+}

@@ -59,10 +59,47 @@ export async function GET(
       ? (periodParam as TimePeriod)
       : "24h";
 
+    // Step 1: Check cache first
+    let cached = await db.communitySentimentCache.findUnique({
+      where: {
+        symbol_period: { symbol: upperSymbol, period }
+      },
+    });
+
+    // Step 2: Determine if cache is fresh (less than 15 minutes old)
+    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+    const isCacheFresh = cached && cached.lastUpdated > fifteenMinutesAgo;
+
+    // Step 3: If cache is fresh, return it
+    if (isCacheFresh && cached) {
+      console.log(`[Community Sentiment API] Cache hit for ${upperSymbol} (${period})`);
+
+      return NextResponse.json({
+        symbol: upperSymbol,
+        period,
+        total: cached.total,
+        breakdown: {
+          bullish: { count: cached.bullishCount, percentage: cached.bullishPercent },
+          bearish: { count: cached.bearishCount, percentage: cached.bearishPercent },
+          neutral: { count: cached.neutralCount, percentage: cached.neutralPercent },
+        },
+        aiSummary: cached.summary ? {
+          summary: cached.summary,
+          keyThemes: cached.keyThemes,
+          sentimentStrength: cached.sentimentStrength,
+          confidence: cached.confidence,
+        } : null,
+        qualityPostCount: cached.qualityPostCount,
+        updatedAt: cached.lastUpdated.toISOString(),
+      });
+    }
+
+    // Step 4: Cache is stale or missing - recalculate
+    console.log(`[Community Sentiment API] Cache miss/stale for ${upperSymbol} (${period}), recalculating`);
+
     const cutoffDate = getDateCutoff(period);
 
-    // Step 1: Count posts by sentiment for this ticker within the time period
-    // Uses Prisma groupBy - same pattern as /api/trending
+    // Count posts by sentiment for this ticker within the time period
     const sentimentCounts = await db.post.groupBy({
       by: ["sentiment"],
       _count: { sentiment: true },
@@ -72,7 +109,7 @@ export async function GET(
       },
     });
 
-    // Step 2: Calculate totals and percentages
+    // Calculate totals and percentages
     const total = sentimentCounts.reduce((sum, s) => sum + s._count.sentiment, 0);
 
     const breakdown = {
@@ -89,8 +126,7 @@ export async function GET(
       };
     });
 
-    // Step 3: Fetch quality posts for AI analysis (qualityScore > 0.4)
-    // Only fetch if we have enough posts
+    // Fetch quality posts for AI analysis (qualityScore > 0.4)
     let aiSummary = null;
     let qualityPostCount = 0;
 
@@ -131,7 +167,44 @@ export async function GET(
       }
     }
 
-    // Step 4: Return aggregated data
+    // Step 5: Upsert cache with fresh data
+    cached = await db.communitySentimentCache.upsert({
+      where: {
+        symbol_period: { symbol: upperSymbol, period }
+      },
+      create: {
+        symbol: upperSymbol,
+        period,
+        total,
+        bullishCount: breakdown.bullish.count,
+        bullishPercent: breakdown.bullish.percentage,
+        bearishCount: breakdown.bearish.count,
+        bearishPercent: breakdown.bearish.percentage,
+        neutralCount: breakdown.neutral.count,
+        neutralPercent: breakdown.neutral.percentage,
+        qualityPostCount,
+        summary: aiSummary?.summary ?? null,
+        keyThemes: aiSummary?.keyThemes ?? undefined,
+        sentimentStrength: aiSummary?.sentimentStrength ?? null,
+        confidence: aiSummary?.confidence ?? null,
+      },
+      update: {
+        total,
+        bullishCount: breakdown.bullish.count,
+        bullishPercent: breakdown.bullish.percentage,
+        bearishCount: breakdown.bearish.count,
+        bearishPercent: breakdown.bearish.percentage,
+        neutralCount: breakdown.neutral.count,
+        neutralPercent: breakdown.neutral.percentage,
+        qualityPostCount,
+        summary: aiSummary?.summary ?? null,
+        keyThemes: aiSummary?.keyThemes ?? undefined,
+        sentimentStrength: aiSummary?.sentimentStrength ?? null,
+        confidence: aiSummary?.confidence ?? null,
+      },
+    });
+
+    // Step 6: Return aggregated data
     return NextResponse.json({
       symbol: upperSymbol,
       period,
@@ -139,7 +212,7 @@ export async function GET(
       breakdown,
       aiSummary,
       qualityPostCount,
-      updatedAt: new Date().toISOString(),
+      updatedAt: cached.lastUpdated.toISOString(),
     });
   } catch (error) {
     console.error("Error fetching community sentiment:", error);
