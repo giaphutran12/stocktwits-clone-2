@@ -14,6 +14,33 @@ Stolk (Stocks + Stalking) is a Twitter-style platform built specifically for sto
 
 The goal is to help traders quickly understand market sentiment without reading through hundreds of individual posts.
 
+## Screenshots
+
+### Community Sentiment
+Real-time sentiment aggregation from user posts with interactive donut chart and AI-generated insights.
+
+![Community Sentiment](/public/ss1.png)
+
+### News Sentiment
+AI-powered analysis of recent news headlines with sentiment classification and key themes.
+
+![News Sentiment](/public/ss2.png)
+
+### Stock Charts
+Interactive price charts with multiple timeframe options (1D, 5D, 1M, 3M, 6M, 1Y, 5Y).
+
+![Stock Charts](/public/ss3.png)
+
+### Post Feed with AI Analysis
+Community posts with sentiment badges, AI quality ratings, and engagement features.
+
+![Post Feed](/public/ss4.png)
+
+### User Profiles
+User profile pages showing post history and account information.
+
+![User Profile](/public/ss5.png)
+
 ## Features
 
 ### Community Sentiment
