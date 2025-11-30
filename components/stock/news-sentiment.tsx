@@ -84,6 +84,16 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
       }
 
       const result = await response.json();
+
+      // Debug: Log API response in browser console
+      console.log(`[NewsSentiment] ${symbol} response:`, {
+        available: result.available,
+        isStale: result.isStale,
+        articleCount: result.articleCount,
+        error: result.error,
+        message: result.message,
+      });
+
       setData(result);
       setError(null);
     } catch (err) {
