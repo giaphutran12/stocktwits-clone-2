@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Header } from "@/components/layout/header";
+import { AIPauseBanner } from "@/components/ui/ai-pause-banner";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -38,6 +39,8 @@ export default function RootLayout({
         >
           {/* Header is a client component to avoid Clerk hydration issues */}
           <Header />
+          {/* AI Pause Banner - shows when PAUSE_ALL = true */}
+          <AIPauseBanner />
           {children}
           {/* Toast notifications - bottom right by default */}
           <Toaster position="bottom-right" />

@@ -13,7 +13,7 @@
 
 import { inngest } from "../inngest";
 import { db } from "../db";
-import { analyzePost } from "../anthropic"; // Switched from Gemini to Anthropic
+import { analyzePost, PAUSE_ALL } from "../anthropic"; // Switched from Gemini to Anthropic
 import { getCompanyNews } from "@/lib/finnhub";
 import { analyzeNewsSentiment } from "@/lib/anthropic";
 
@@ -163,6 +163,12 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
   },
   { cron: "*/30 * * * *" }, // Every 30 minutes
   async ({ logger }) => {
+    // Skip if AI features are paused (saves API costs)
+    if (PAUSE_ALL) {
+      logger.info("Skipping news sentiment refresh: AI features are paused");
+      return { success: true, skipped: true, reason: "AI_PAUSED" };
+    }
+
     logger.info("Starting news sentiment refresh job");
 
     // 1. Get all stocks that have community posts (active stocks)
@@ -308,6 +314,12 @@ export const cleanupOldNewsFunction = inngest.createFunction(
   },
   { cron: "0 3 * * *" }, // Every day at 3 AM UTC
   async ({ logger }) => {
+    // Skip if AI features are paused (saves API costs)
+    if (PAUSE_ALL) {
+      logger.info("Skipping old news cleanup: AI features are paused");
+      return { success: true, skipped: true, reason: "AI_PAUSED" };
+    }
+
     logger.info("Starting old news cleanup job");
 
     // Calculate cutoff date (7 days ago)
