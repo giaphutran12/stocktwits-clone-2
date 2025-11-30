@@ -15,6 +15,10 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+// Cache duration matches Inngest cron (30 minutes)
+const CACHE_DURATION_MS = 30 * 60 * 1000;
 
 // ============================================
 // TYPES
@@ -67,8 +71,41 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /**
+   * Calculate remaining time until cache expires (30 min from lastUpdated)
+   * Returns 0 if cache is stale and can be refreshed
+   */
+  const getCacheTimeRemaining = (): number => {
+    if (!data?.lastUpdated) return 0;
+    const cacheAge = Date.now() - new Date(data.lastUpdated).getTime();
+    return Math.max(0, CACHE_DURATION_MS - cacheAge);
+  };
+
+  /**
+   * Format milliseconds to human readable (e.g., "25m" or "5m 30s")
+   */
+  const formatTimeRemaining = (ms: number): string => {
+    const totalSeconds = Math.ceil(ms / 1000);
+    const minutes = Math.floor(totalSeconds / 60);
+    const seconds = totalSeconds % 60;
+    if (minutes === 0) return `${seconds}s`;
+    if (seconds === 0) return `${minutes}m`;
+    return `${minutes}m ${seconds}s`;
+  };
+
   // Fetch data function
   const fetchData = async (forceRefresh = false) => {
+    // Check if cache is still fresh - show toast instead of refreshing
+    if (forceRefresh) {
+      const remaining = getCacheTimeRemaining();
+      if (remaining > 0) {
+        toast.info(`News updates every 30 minutes`, {
+          description: `Please wait ${formatTimeRemaining(remaining)} for fresh data`,
+        });
+        return;
+      }
+    }
+
     try {
       if (forceRefresh) {
         setRefreshing(true);
@@ -96,6 +133,10 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
 
       setData(result);
       setError(null);
+
+      if (forceRefresh) {
+        toast.success("News sentiment refreshed");
+      }
     } catch (err) {
       console.error("[NewsSentiment] Fetch error:", err);
       setError("Failed to load news sentiment");

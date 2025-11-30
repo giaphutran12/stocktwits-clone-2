@@ -128,6 +128,9 @@ export async function GET(
         (aiAnalysis.bullishPercent - aiAnalysis.bearishPercent) / 100;
 
       // Upsert cache with Claude's percentages
+      // NOTE: Only update AI fields if analysis succeeded (preserves old data when PAUSE_ALL is true)
+      const analysisSucceeded = aiAnalysis.summary !== null || aiAnalysis.confidence !== null;
+
       cached = await db.newsSentimentCache.upsert({
         where: { symbol: upperSymbol },
         create: {
@@ -143,15 +146,18 @@ export async function GET(
           confidence: aiAnalysis.confidence,
         },
         update: {
-          bullishPercent: aiAnalysis.bullishPercent,
-          bearishPercent: aiAnalysis.bearishPercent,
-          neutralPercent: aiAnalysis.neutralPercent,
-          companyNewsScore,
           articleCount: articles.length,
-          summary: aiAnalysis.summary,
-          keyThemes: aiAnalysis.keyThemes,
-          sentimentStrength: aiAnalysis.sentimentStrength,
-          confidence: aiAnalysis.confidence,
+          // Only update AI fields if analysis succeeded (don't overwrite with nulls/zeros)
+          ...(analysisSucceeded ? {
+            bullishPercent: aiAnalysis.bullishPercent,
+            bearishPercent: aiAnalysis.bearishPercent,
+            neutralPercent: aiAnalysis.neutralPercent,
+            companyNewsScore,
+            summary: aiAnalysis.summary,
+            keyThemes: aiAnalysis.keyThemes,
+            sentimentStrength: aiAnalysis.sentimentStrength,
+            confidence: aiAnalysis.confidence,
+          } : {}),
         },
       });
 

@@ -59,6 +59,9 @@ export async function GET(
       ? (periodParam as TimePeriod)
       : "24h";
 
+    // Check for refresh=true to bypass cache
+    const forceRefresh = searchParams.get("refresh") === "true";
+
     // Step 1: Check cache first
     let cached = await db.communitySentimentCache.findUnique({
       where: {
@@ -67,8 +70,9 @@ export async function GET(
     });
 
     // Step 2: Determine if cache is fresh (less than 15 minutes old)
+    // If forceRefresh=true, skip cache regardless of freshness
     const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-    const isCacheFresh = cached && cached.lastUpdated > fifteenMinutesAgo;
+    const isCacheFresh = !forceRefresh && cached && cached.lastUpdated > fifteenMinutesAgo;
 
     // Step 3: If cache is fresh, return it
     if (isCacheFresh && cached) {
@@ -98,6 +102,18 @@ export async function GET(
     console.log(`[Community Sentiment API] Cache miss/stale for ${upperSymbol} (${period}), recalculating`);
 
     const cutoffDate = getDateCutoff(period);
+
+    // Check if there are new posts since last cache update (for "no new posts" detection)
+    const latestPost = await db.post.findFirst({
+      where: {
+        tickers: { some: { symbol: upperSymbol } },
+        createdAt: { gte: cutoffDate },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+
+    const hasNewPosts = !cached || (latestPost && latestPost.createdAt > cached.lastUpdated);
 
     // Count posts by sentiment for this ticker within the time period
     const sentimentCounts = await db.post.groupBy({
@@ -168,6 +184,7 @@ export async function GET(
     }
 
     // Step 5: Upsert cache with fresh data
+    // NOTE: Only update AI fields if analysis succeeded (preserves old data when PAUSE_ALL is true)
     cached = await db.communitySentimentCache.upsert({
       where: {
         symbol_period: { symbol: upperSymbol, period }
@@ -197,22 +214,35 @@ export async function GET(
         neutralCount: breakdown.neutral.count,
         neutralPercent: breakdown.neutral.percentage,
         qualityPostCount,
-        summary: aiSummary?.summary ?? null,
-        keyThemes: aiSummary?.keyThemes ?? undefined,
-        sentimentStrength: aiSummary?.sentimentStrength ?? null,
-        confidence: aiSummary?.confidence ?? null,
+        // Only update AI fields if analysis succeeded (don't overwrite with nulls)
+        ...(aiSummary?.summary ? {
+          summary: aiSummary.summary,
+          keyThemes: aiSummary.keyThemes,
+          sentimentStrength: aiSummary.sentimentStrength,
+          confidence: aiSummary.confidence,
+        } : {}),
       },
     });
 
     // Step 6: Return aggregated data
+    // Use cached AI data if fresh analysis returned null (preserves old analysis when PAUSE_ALL=true)
+    const finalAiSummary = aiSummary?.summary ? aiSummary : (cached.summary ? {
+      summary: cached.summary,
+      keyThemes: cached.keyThemes,
+      sentimentStrength: cached.sentimentStrength,
+      confidence: cached.confidence,
+    } : null);
+
     return NextResponse.json({
       symbol: upperSymbol,
       period,
       total,
       breakdown,
-      aiSummary,
+      aiSummary: finalAiSummary,
       qualityPostCount,
       updatedAt: cached.lastUpdated.toISOString(),
+      // Flag for frontend to show "no new posts" toast
+      hasNewPosts,
     });
   } catch (error) {
     console.error("Error fetching community sentiment:", error);

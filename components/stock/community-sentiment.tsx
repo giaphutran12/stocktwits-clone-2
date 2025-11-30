@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Sparkles } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Sparkles, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { toast } from "sonner";
 import { SentimentDonutChart } from "@/components/stock/sentiment-donut-chart";
 
 type Period = "24h" | "7d" | "30d";
@@ -26,6 +28,7 @@ type SentimentData = {
   } | null;
   qualityPostCount: number;
   updatedAt: string;
+  hasNewPosts?: boolean; // Flag from API indicating if new posts exist since last update
 };
 
 interface CommunitySentimentProps {
@@ -70,31 +73,48 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
   const [period, setPeriod] = useState<Period>("24h");
   const [data, setData] = useState<SentimentData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    async function fetchData() {
+  // Fetch sentiment data
+  const fetchData = async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setRefreshing(true);
+    } else {
       setLoading(true);
-      setError(null);
-
-      try {
-        const response = await fetch(
-          `/api/stocks/${symbol}/sentiment?period=${period}`
-        );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch sentiment data");
-        }
-
-        const result = await response.json();
-        setData(result);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Something went wrong");
-      } finally {
-        setLoading(false);
-      }
     }
+    setError(null);
 
+    try {
+      const url = `/api/stocks/${symbol}/sentiment?period=${period}${forceRefresh ? "&refresh=true" : ""}`;
+      const response = await fetch(url);
+
+      if (!response.ok) {
+        throw new Error("Failed to fetch sentiment data");
+      }
+
+      const result = await response.json();
+      setData(result);
+
+      // Show toast feedback on manual refresh
+      if (forceRefresh) {
+        if (result.hasNewPosts === false) {
+          toast.info("No new posts to analyze", {
+            description: "Sentiment data is already up to date",
+          });
+        } else {
+          toast.success("Sentiment data refreshed");
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
     fetchData();
   }, [symbol, period]);
 
@@ -108,22 +128,34 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
         <CardTitle className="text-lg">Community Sentiment</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Time period toggle buttons */}
-        <div className="flex gap-1">
-          {periods.map((p) => (
-            <button
-              key={p.value}
-              onClick={() => setPeriod(p.value)}
-              className={cn(
-                "px-3 py-1 text-sm rounded-md transition-colors",
-                period === p.value
-                  ? "bg-blue-600 text-white"
-                  : "bg-gray-100 hover:bg-gray-200 text-gray-700"
-              )}
-            >
-              {p.label}
-            </button>
-          ))}
+        {/* Time period toggle buttons + Refresh */}
+        <div className="flex items-center justify-between">
+          <div className="flex gap-1">
+            {periods.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setPeriod(p.value)}
+                className={cn(
+                  "px-3 py-1 text-sm rounded-md transition-colors",
+                  period === p.value
+                    ? "bg-blue-600 text-white"
+                    : "bg-gray-100 hover:bg-gray-200 text-gray-700"
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8"
+            onClick={() => fetchData(true)}
+            disabled={refreshing || loading}
+            title="Refresh sentiment data"
+          >
+            <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+          </Button>
         </div>
 
         {/* Content area */}

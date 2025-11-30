@@ -7,6 +7,14 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 // ============================================
+// GLOBAL LLM PAUSE SWITCH
+// ============================================
+// Set to true to pause ALL LLM processing.
+// Useful for side projects when no users are active - saves API costs.
+// When true: all analyze functions return null/defaults without calling Claude.
+export const PAUSE_ALL = true;
+
+// ============================================
 // CUSTOM ERRORS (for better debugging)
 // ============================================
 
@@ -93,6 +101,12 @@ export async function analyzePost(
   content: string,
   tickers: string[]
 ): Promise<PostAnalysis> {
+  // Check if LLM processing is paused globally
+  if (PAUSE_ALL) {
+    console.log("[Anthropic] PAUSE_ALL is enabled, skipping post analysis");
+    return getNullAnalysis();
+  }
+
   // Check if API key is configured
   if (!process.env.ANTHROPIC_API_KEY) {
     console.warn("[Anthropic] No API key configured, skipping analysis");
@@ -303,6 +317,12 @@ export async function analyzeCommunitySentiment(
   posts: Array<{ content: string; sentiment: string; qualityScore: number | null }>,
   breakdown: { bullish: number; bearish: number; neutral: number }
 ): Promise<CommunitySentimentAnalysis> {
+  // Check if LLM processing is paused globally
+  if (PAUSE_ALL) {
+    console.log("[Anthropic] PAUSE_ALL is enabled, skipping community sentiment analysis");
+    return getNullCommunityAnalysis();
+  }
+
   // Check if API key is configured
   if (!process.env.ANTHROPIC_API_KEY) {
     console.warn("[Anthropic] No API key configured, skipping community analysis");
@@ -474,6 +494,12 @@ export async function analyzeNewsSentiment(
     bearishPercent: 0,
     neutralPercent: 0,
   };
+
+  // Check if LLM processing is paused globally
+  if (PAUSE_ALL) {
+    console.log("[Anthropic] PAUSE_ALL is enabled, skipping news sentiment analysis");
+    return nullResult;
+  }
 
   // Minimum 3 articles required for meaningful analysis
   if (articles.length < 3) {
