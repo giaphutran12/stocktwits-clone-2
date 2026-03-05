@@ -88,7 +88,7 @@ export const refreshTrendingFunction = inngest.createFunction(
   {
     id: "refresh-trending",
   },
-  { cron: "*/5 * * * *" }, // Every 5 minutes
+  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
   async ({ logger }) => {
     logger.info("Starting trending ticker refresh");
 
@@ -161,7 +161,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     id: "refresh-news-sentiment",
     retries: 2,
   },
-  { cron: "*/30 * * * *" }, // Every 30 minutes
+  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {
@@ -312,7 +312,7 @@ export const cleanupOldNewsFunction = inngest.createFunction(
     id: "cleanup-old-news",
     retries: 1,
   },
-  { cron: "0 3 * * *" }, // Every day at 3 AM UTC
+  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {
