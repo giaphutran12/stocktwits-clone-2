@@ -15,9 +15,11 @@
 import { Inngest } from "inngest";
 
 // Create the Inngest client
-// The "id" is your app identifier - used in the Inngest dashboard
+// The "id" is your app identifier - used in the Inngest dashboard.
+// Keep this unique per deployed project so sibling apps do not share the
+// same Inngest app registration or scheduled functions.
 export const inngest = new Inngest({
-  id: "stocktwits-clone",
+  id: "stocktwits-clone-2",
 });
 
 // Define the event types for type safety

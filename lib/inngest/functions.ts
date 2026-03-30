@@ -17,6 +17,8 @@ import { analyzePost, PAUSE_ALL } from "../anthropic"; // Switched from Gemini t
 import { getCompanyNews } from "@/lib/finnhub";
 import { analyzeNewsSentiment } from "@/lib/anthropic";
 
+const MONTHLY_CRON = "0 0 1 * *";
+
 /**
  * Analyze Post Function
  *
@@ -71,7 +73,7 @@ export const analyzePostFunction = inngest.createFunction(
 /**
  * Refresh Trending Function
  *
- * Triggered when: Every 5 minutes (cron schedule)
+ * Triggered when: Once per month (cron schedule)
  *
  * What it does:
  * 1. Calculates trending tickers from the last 24 hours
@@ -82,13 +84,13 @@ export const analyzePostFunction = inngest.createFunction(
  * we pre-calculate it periodically and store it in the cache. This makes
  * the /api/trending endpoint super fast!
  *
- * Cron syntax: Runs every 5 minutes
+ * Cron syntax: Runs on the 1st day of each month at midnight UTC
  */
 export const refreshTrendingFunction = inngest.createFunction(
   {
     id: "refresh-trending",
   },
-  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
+  { cron: MONTHLY_CRON },
   async ({ logger }) => {
     logger.info("Starting trending ticker refresh");
 
@@ -144,7 +146,7 @@ export const refreshTrendingFunction = inngest.createFunction(
 /**
  * Refreshes news sentiment for all stocks with community activity.
  *
- * Runs every 30 minutes via cron.
+ * Runs once per month via cron.
  *
  * For each active stock:
  * 1. Fetch news from Finnhub API (company-news endpoint - FREE tier)
@@ -161,7 +163,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     id: "refresh-news-sentiment",
     retries: 2,
   },
-  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
+  { cron: MONTHLY_CRON },
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {
@@ -304,7 +306,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
 /**
  * Cleans up old news articles to prevent database bloat.
  *
- * Runs daily at 3 AM UTC.
+ * Runs once per month at midnight UTC.
  * Deletes NewsArticle records older than 7 days.
  */
 export const cleanupOldNewsFunction = inngest.createFunction(
@@ -312,7 +314,7 @@ export const cleanupOldNewsFunction = inngest.createFunction(
     id: "cleanup-old-news",
     retries: 1,
   },
-  { cron: "0 0 1 * *" }, // Once per month (1st of each month at midnight UTC)
+  { cron: MONTHLY_CRON },
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {

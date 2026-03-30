@@ -17,7 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
-// Cache duration matches Inngest cron (30 minutes)
+// Manual refresh cooldown for fetching fresh sentiment data
 const CACHE_DURATION_MS = 30 * 60 * 1000;
 
 // ============================================
@@ -72,7 +72,7 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
   const [error, setError] = useState<string | null>(null);
 
   /**
-   * Calculate remaining time until cache expires (30 min from lastUpdated)
+   * Calculate remaining time until manual refresh is available again
    * Returns 0 if cache is stale and can be refreshed
    */
   const getCacheTimeRemaining = (): number => {
@@ -99,7 +99,7 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
     if (forceRefresh) {
       const remaining = getCacheTimeRemaining();
       if (remaining > 0) {
-        toast.info(`News updates every 30 minutes`, {
+        toast.info("Fresh news analysis is limited to every 30 minutes", {
           description: `Please wait ${formatTimeRemaining(remaining)} for fresh data`,
         });
         return;
