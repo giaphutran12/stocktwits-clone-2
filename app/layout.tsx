@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { Header } from "@/components/layout/header";
 import { AIPauseBanner } from "@/components/ui/ai-pause-banner";
+import { ShutdownBanner } from "@/components/ui/shutdown-banner";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -37,6 +38,8 @@ export default function RootLayout({
         <body
           className={`${geistSans.variable} ${geistMono.variable} antialiased`}
         >
+          {/* Shutdown banner - explains that this side project is archived */}
+          <ShutdownBanner />
           {/* Header is a client component to avoid Clerk hydration issues */}
           <Header />
           {/* AI Pause Banner - shows when PAUSE_ALL = true */}
