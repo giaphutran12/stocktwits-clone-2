@@ -6,16 +6,17 @@
 
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
+import { THIRTY_DAYS_MS } from '@/lib/refresh-policy';
 
 // Cache duration - if cache is older than this, we recalculate
-const CACHE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
+const CACHE_DURATION_MS = THIRTY_DAYS_MS;
 
 /**
  * GET /api/trending - Fetch trending tickers
  *
  * How it works:
  * 1. First, try to read from the TrendingCache table
- * 2. If cache exists and is fresh (< 10 min old), return it
+ * 2. If cache exists and is fresh (< 30 days old), return it
  * 3. If cache is stale or doesn't exist, calculate fresh trending data
  * 4. Save the fresh data to cache and return it
  *

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCompanyNews, FinnhubConfigError, FinnhubAPIError } from "@/lib/finnhub";
 import { analyzeNewsSentiment, AnthropicConfigError, AnthropicAPIError } from "@/lib/anthropic";
+import { THIRTY_DAYS_MS } from "@/lib/refresh-policy";
 
 // Required for Anthropic SDK (can't run on Edge runtime)
 export const runtime = "nodejs";
@@ -12,7 +13,7 @@ export const runtime = "nodejs";
  * Returns news sentiment analysis for a stock.
  *
  * Query params:
- * - refresh=true: Force refresh from Finnhub (bypasses cache)
+ * - refresh=true: Request a refresh when the cache is older than 30 days
  *
  * Response:
  * - available: boolean - Whether data exists for this stock
@@ -37,14 +38,14 @@ export async function GET(
       where: { symbol: upperSymbol },
     });
 
-    // 2. Determine if cache is fresh (less than 30 minutes old)
-    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
-    const isCacheFresh = cached && cached.lastUpdated > thirtyMinutesAgo;
+    // 2. Determine if cache is fresh (less than 30 days old)
+    const thirtyDaysAgo = new Date(Date.now() - THIRTY_DAYS_MS);
+    const isCacheFresh = cached && cached.lastUpdated > thirtyDaysAgo;
 
     // 3. Fetch fresh data if needed
-    if (forceRefresh || !isCacheFresh) {
+    if (!isCacheFresh) {
       console.log(
-        `[News Sentiment API] ${forceRefresh ? "Force refresh" : "Cache miss/stale"} for ${upperSymbol}`
+        `[News Sentiment API] ${forceRefresh ? "Refresh requested" : "Cache miss/stale"} for ${upperSymbol}`
       );
 
       // Fetch company news from Finnhub (FREE tier)
@@ -182,6 +183,11 @@ export async function GET(
           },
         });
       }
+    }
+    else if (forceRefresh) {
+      console.log(
+        `[News Sentiment API] Refresh blocked by 30-day cooldown for ${upperSymbol}`
+      );
     }
 
     // 4. Fetch recent articles to display

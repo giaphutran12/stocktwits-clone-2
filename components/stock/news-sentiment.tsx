@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,9 +16,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-
-// Manual refresh cooldown for fetching fresh sentiment data
-const CACHE_DURATION_MS = 30 * 60 * 1000;
+import { formatCooldownRemaining, getCooldownRemainingMs, THIRTY_DAYS_MS } from "@/lib/refresh-policy";
 
 // ============================================
 // TYPES
@@ -70,37 +68,31 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dataRef = useRef<NewsSentimentData | null>(null);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   /**
    * Calculate remaining time until manual refresh is available again
    * Returns 0 if cache is stale and can be refreshed
    */
   const getCacheTimeRemaining = (): number => {
-    if (!data?.lastUpdated) return 0;
-    const cacheAge = Date.now() - new Date(data.lastUpdated).getTime();
-    return Math.max(0, CACHE_DURATION_MS - cacheAge);
+    return getCooldownRemainingMs(data?.lastUpdated, THIRTY_DAYS_MS);
   };
 
-  /**
-   * Format milliseconds to human readable (e.g., "25m" or "5m 30s")
-   */
-  const formatTimeRemaining = (ms: number): string => {
-    const totalSeconds = Math.ceil(ms / 1000);
-    const minutes = Math.floor(totalSeconds / 60);
-    const seconds = totalSeconds % 60;
-    if (minutes === 0) return `${seconds}s`;
-    if (seconds === 0) return `${minutes}m`;
-    return `${minutes}m ${seconds}s`;
-  };
+  const refreshCooldownRemaining = getCacheTimeRemaining();
 
-  // Fetch data function
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = useCallback(async (forceRefresh = false) => {
+    const previousLastUpdated = dataRef.current?.lastUpdated;
+    const cooldownRemainingMs = getCooldownRemainingMs(previousLastUpdated, THIRTY_DAYS_MS);
+
     // Check if cache is still fresh - show toast instead of refreshing
     if (forceRefresh) {
-      const remaining = getCacheTimeRemaining();
-      if (remaining > 0) {
-        toast.info("Fresh news analysis is limited to every 30 minutes", {
-          description: `Please wait ${formatTimeRemaining(remaining)} for fresh data`,
+      if (cooldownRemainingMs > 0) {
+        toast.info("Fresh news analysis is limited to every 30 days", {
+          description: `Please wait ${formatCooldownRemaining(cooldownRemainingMs)} for fresh data`,
         });
         return;
       }
@@ -135,7 +127,19 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
       setError(null);
 
       if (forceRefresh) {
-        toast.success("News sentiment refreshed");
+        if (result.available === false) {
+          toast.info("No news sentiment data available", {
+            description: result.message || "Try a more popular ticker.",
+          });
+        } else if (previousLastUpdated && result.lastUpdated === previousLastUpdated) {
+          toast.info("Fresh news analysis is limited to every 30 days", {
+            description: cooldownRemainingMs > 0
+              ? `Please wait ${formatCooldownRemaining(cooldownRemainingMs)} for fresh data`
+              : "The latest cached analysis is already in place.",
+          });
+        } else {
+          toast.success("News sentiment refreshed");
+        }
       }
     } catch (err) {
       console.error("[NewsSentiment] Fetch error:", err);
@@ -144,12 +148,12 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [symbol]);
 
   // Fetch on mount and when symbol changes
   useEffect(() => {
     fetchData();
-  }, [symbol]);
+  }, [fetchData]);
 
   // ============================================
   // RENDER STATES
@@ -211,7 +215,11 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
             className="h-8 w-8"
             onClick={() => fetchData(true)}
             disabled={refreshing}
-            title="Refresh news sentiment"
+            title={
+              refreshCooldownRemaining > 0
+                ? `Refresh available in ${formatCooldownRemaining(refreshCooldownRemaining)}`
+                : "Refresh news sentiment"
+            }
           >
             <RefreshCw
               className={cn("h-4 w-4", refreshing && "animate-spin")}
@@ -295,7 +303,11 @@ export function NewsSentiment({ symbol }: NewsSentimentProps) {
             className="h-8 w-8"
             onClick={() => fetchData(true)}
             disabled={refreshing}
-            title="Refresh news sentiment"
+            title={
+              refreshCooldownRemaining > 0
+                ? `Refresh available in ${formatCooldownRemaining(refreshCooldownRemaining)}`
+                : "Refresh news sentiment"
+            }
           >
             <RefreshCw
               className={cn("h-4 w-4", refreshing && "animate-spin")}

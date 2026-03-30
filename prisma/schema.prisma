@@ -128,6 +128,15 @@ model TrendingCache {
   updatedAt DateTime @updatedAt
 }
 
+// RefreshJobState - Tracks the last successful run for maintenance jobs
+// so we can enforce a true 30-day cooldown regardless of cron schedule.
+model RefreshJobState {
+  id        String   @id
+  lastRunAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 // ============================================
 // NEWS SENTIMENT FEATURE
 // ============================================

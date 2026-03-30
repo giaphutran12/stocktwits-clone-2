@@ -16,8 +16,14 @@ import { db } from "../db";
 import { analyzePost, PAUSE_ALL } from "../anthropic"; // Switched from Gemini to Anthropic
 import { getCompanyNews } from "@/lib/finnhub";
 import { analyzeNewsSentiment } from "@/lib/anthropic";
+import { getCooldownRemainingMs, isWithinCooldown } from "@/lib/refresh-policy";
+import {
+  CLEANUP_OLD_NEWS_JOB_ID,
+  getMonthlyJobCooldownRemainingMs,
+  markMonthlyJobRun,
+} from "@/lib/refresh-job-state";
 
-const MONTHLY_CRON = "0 0 1 * *";
+const DAILY_CRON = "0 0 * * *";
 
 /**
  * Analyze Post Function
@@ -73,7 +79,7 @@ export const analyzePostFunction = inngest.createFunction(
 /**
  * Refresh Trending Function
  *
- * Triggered when: Once per month (cron schedule)
+ * Triggered when: Daily cron check, but only does work once every 30 days
  *
  * What it does:
  * 1. Calculates trending tickers from the last 24 hours
@@ -83,15 +89,33 @@ export const analyzePostFunction = inngest.createFunction(
  * Instead of calculating trending data on every API request (expensive!),
  * we pre-calculate it periodically and store it in the cache. This makes
  * the /api/trending endpoint super fast!
- *
- * Cron syntax: Runs on the 1st day of each month at midnight UTC
  */
 export const refreshTrendingFunction = inngest.createFunction(
   {
     id: "refresh-trending",
   },
-  { cron: MONTHLY_CRON },
+  { cron: DAILY_CRON },
   async ({ logger }) => {
+    const cache = await db.trendingCache.findUnique({
+      where: { id: "singleton" },
+    });
+
+    if (cache && isWithinCooldown(cache.updatedAt)) {
+      const remainingMs = getCooldownRemainingMs(cache.updatedAt);
+      logger.info("Skipping trending ticker refresh: cache is within the 30-day cooldown", {
+        lastUpdated: cache.updatedAt.toISOString(),
+        remainingMs,
+      });
+
+      return {
+        success: true,
+        skipped: true,
+        reason: "COOLDOWN_ACTIVE",
+        lastUpdated: cache.updatedAt.toISOString(),
+        cooldownRemainingMs: remainingMs,
+      };
+    }
+
     logger.info("Starting trending ticker refresh");
 
     // Calculate the cutoff time (24 hours ago)
@@ -134,6 +158,7 @@ export const refreshTrendingFunction = inngest.createFunction(
 
     return {
       success: true,
+      skipped: false,
       trendingCount: trendingData.length,
     };
   }
@@ -146,9 +171,9 @@ export const refreshTrendingFunction = inngest.createFunction(
 /**
  * Refreshes news sentiment for all stocks with community activity.
  *
- * Runs once per month via cron.
+ * Runs on a daily cron check, but each symbol is only refreshed once every 30 days.
  *
- * For each active stock:
+ * For each active stock that is past its cooldown:
  * 1. Fetch news from Finnhub API (company-news endpoint - FREE tier)
  * 2. Send headlines to Claude to classify and calculate sentiment percentages
  * 3. Generate AI summary with key themes
@@ -163,7 +188,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     id: "refresh-news-sentiment",
     retries: 2,
   },
-  { cron: MONTHLY_CRON },
+  { cron: DAILY_CRON },
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {
@@ -174,12 +199,49 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     logger.info("Starting news sentiment refresh job");
 
     // 1. Get all stocks that have community posts (active stocks)
-    const activeSymbols = await db.postTicker.findMany({
-      select: { symbol: true },
-      distinct: ["symbol"],
-    });
+    const [activeSymbols, cachedSymbols] = await Promise.all([
+      db.postTicker.findMany({
+        select: { symbol: true },
+        distinct: ["symbol"],
+      }),
+      db.newsSentimentCache.findMany({
+        select: { symbol: true, lastUpdated: true },
+      }),
+    ]);
 
-    logger.info(`Found ${activeSymbols.length} active stocks to process`);
+    const cachedBySymbol = new Map(
+      cachedSymbols.map((entry) => [entry.symbol, entry.lastUpdated])
+    );
+    const symbolsToRefresh = activeSymbols.filter(({ symbol }) => {
+      const lastUpdated = cachedBySymbol.get(symbol);
+      return !lastUpdated || !isWithinCooldown(lastUpdated);
+    });
+    const skipped = activeSymbols.length - symbolsToRefresh.length;
+
+    if (symbolsToRefresh.length === 0) {
+      logger.info(
+        "Skipping news sentiment refresh: all active stocks are within the 30-day cooldown",
+        {
+          activeStocks: activeSymbols.length,
+          skipped,
+        }
+      );
+
+      return {
+        processed: 0,
+        successful: 0,
+        failed: 0,
+        skipped,
+        results: [],
+      };
+    }
+
+    logger.info(
+      `Found ${activeSymbols.length} active stocks; refreshing ${symbolsToRefresh.length} stale symbols`,
+      {
+        skipped,
+      }
+    );
 
     const results: Array<{
       symbol: string;
@@ -189,7 +251,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     }> = [];
 
     // 2. Process each symbol
-    for (const { symbol } of activeSymbols) {
+    for (const { symbol } of symbolsToRefresh) {
       try {
         logger.info(`Processing ${symbol}...`);
 
@@ -291,13 +353,14 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
     const failed = results.filter((r) => !r.success).length;
 
     logger.info(
-      `News sentiment refresh complete: ${successful} succeeded, ${failed} failed`
+      `News sentiment refresh complete: ${successful} succeeded, ${failed} failed, ${skipped} skipped`
     );
 
     return {
       processed: results.length,
       successful,
       failed,
+      skipped,
       results,
     };
   }
@@ -306,7 +369,7 @@ export const refreshNewsSentimentFunction = inngest.createFunction(
 /**
  * Cleans up old news articles to prevent database bloat.
  *
- * Runs once per month at midnight UTC.
+ * Runs on a daily cron check, but only performs cleanup once every 30 days.
  * Deletes NewsArticle records older than 7 days.
  */
 export const cleanupOldNewsFunction = inngest.createFunction(
@@ -314,12 +377,29 @@ export const cleanupOldNewsFunction = inngest.createFunction(
     id: "cleanup-old-news",
     retries: 1,
   },
-  { cron: MONTHLY_CRON },
+  { cron: DAILY_CRON },
   async ({ logger }) => {
     // Skip if AI features are paused (saves API costs)
     if (PAUSE_ALL) {
       logger.info("Skipping old news cleanup: AI features are paused");
       return { success: true, skipped: true, reason: "AI_PAUSED" };
+    }
+
+    const cooldownRemainingMs = await getMonthlyJobCooldownRemainingMs(
+      CLEANUP_OLD_NEWS_JOB_ID
+    );
+
+    if (cooldownRemainingMs > 0) {
+      logger.info("Skipping old news cleanup: job is within the 30-day cooldown", {
+        cooldownRemainingMs,
+      });
+
+      return {
+        success: true,
+        skipped: true,
+        reason: "COOLDOWN_ACTIVE",
+        cooldownRemainingMs,
+      };
     }
 
     logger.info("Starting old news cleanup job");
@@ -335,11 +415,14 @@ export const cleanupOldNewsFunction = inngest.createFunction(
       },
     });
 
+    await markMonthlyJobRun(CLEANUP_OLD_NEWS_JOB_ID);
+
     logger.info(`Deleted ${deleted.count} news articles older than 7 days`);
 
     return {
       deletedCount: deleted.count,
       cutoffDate: cutoffDate.toISOString(),
+      skipped: false,
     };
   }
 );
