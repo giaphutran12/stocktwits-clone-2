@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sparkles, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { formatCooldownRemaining, getCooldownRemainingMs, THIRTY_DAYS_MS } from "@/lib/refresh-policy";
 import { SentimentDonutChart } from "@/components/stock/sentiment-donut-chart";
 
 type Period = "24h" | "7d" | "30d";
@@ -75,10 +76,26 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dataRef = useRef<SentimentData | null>(null);
+  const refreshCooldownRemaining = getCooldownRemainingMs(data?.updatedAt, THIRTY_DAYS_MS);
+
+  useEffect(() => {
+    dataRef.current = data;
+  }, [data]);
 
   // Fetch sentiment data
-  const fetchData = async (forceRefresh = false) => {
+  const fetchData = useCallback(async (forceRefresh = false) => {
+    const previousUpdatedAt = dataRef.current?.updatedAt;
+    const cooldownRemainingMs = getCooldownRemainingMs(previousUpdatedAt, THIRTY_DAYS_MS);
+
     if (forceRefresh) {
+      if (cooldownRemainingMs > 0) {
+        toast.info("Sentiment data refreshes once every 30 days", {
+          description: `Please wait ${formatCooldownRemaining(cooldownRemainingMs)} for fresh data`,
+        });
+        return;
+      }
+
       setRefreshing(true);
     } else {
       setLoading(true);
@@ -98,7 +115,14 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
 
       // Show toast feedback on manual refresh
       if (forceRefresh) {
-        if (result.hasNewPosts === false) {
+        if (previousUpdatedAt && result.updatedAt === previousUpdatedAt) {
+          toast.info("Sentiment data refreshes once every 30 days", {
+            description:
+              cooldownRemainingMs > 0
+                ? `Please wait ${formatCooldownRemaining(cooldownRemainingMs)} for fresh data`
+                : "The latest cached sentiment is already in place.",
+          });
+        } else if (result.hasNewPosts === false) {
           toast.info("No new posts to analyze", {
             description: "Sentiment data is already up to date",
           });
@@ -112,11 +136,11 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [symbol, period]);
 
   useEffect(() => {
     fetchData();
-  }, [symbol, period]);
+  }, [fetchData]);
 
   const sentimentStrengthConfig = data?.aiSummary?.sentimentStrength
     ? getSentimentStrengthConfig(data.aiSummary.sentimentStrength)
@@ -152,7 +176,11 @@ export function CommunitySentiment({ symbol }: CommunitySentimentProps) {
             className="h-8 w-8"
             onClick={() => fetchData(true)}
             disabled={refreshing || loading}
-            title="Refresh sentiment data"
+            title={
+              refreshCooldownRemaining > 0
+                ? `Refresh available in ${formatCooldownRemaining(refreshCooldownRemaining)}`
+                : "Refresh sentiment data"
+            }
           >
             <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
           </Button>

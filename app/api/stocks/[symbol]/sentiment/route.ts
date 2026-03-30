@@ -21,6 +21,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { analyzeCommunitySentiment } from "@/lib/anthropic";
+import { THIRTY_DAYS_MS } from "@/lib/refresh-policy";
 
 // Required for Anthropic SDK (can't run on Edge runtime)
 export const runtime = "nodejs";
@@ -59,7 +60,7 @@ export async function GET(
       ? (periodParam as TimePeriod)
       : "24h";
 
-    // Check for refresh=true to bypass cache
+    // Check for refresh=true, but only allow a refresh when the cache is 30+ days old
     const forceRefresh = searchParams.get("refresh") === "true";
 
     // Step 1: Check cache first
@@ -69,13 +70,18 @@ export async function GET(
       },
     });
 
-    // Step 2: Determine if cache is fresh (less than 15 minutes old)
-    // If forceRefresh=true, skip cache regardless of freshness
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-    const isCacheFresh = !forceRefresh && cached && cached.lastUpdated > fifteenMinutesAgo;
+    // Step 2: Determine if cache is fresh (less than 30 days old)
+    const thirtyDaysAgo = new Date(Date.now() - THIRTY_DAYS_MS);
+    const isCacheFresh = cached && cached.lastUpdated > thirtyDaysAgo;
 
     // Step 3: If cache is fresh, return it
     if (isCacheFresh && cached) {
+      if (forceRefresh) {
+        console.log(
+          `[Community Sentiment API] Refresh blocked by 30-day cooldown for ${upperSymbol} (${period})`
+        );
+      }
+
       console.log(`[Community Sentiment API] Cache hit for ${upperSymbol} (${period})`);
 
       return NextResponse.json({

@@ -193,7 +193,7 @@ stolk/
 4. Frontend displays breakdown with donut chart and AI insights
 
 ### News Sentiment
-1. Inngest cron job runs every 30 minutes
+1. Inngest scheduled job runs once per month to keep background costs low
 2. Fetches recent news from Finnhub for active stocks
 3. Claude analyzes headlines and calculates sentiment percentages
 4. Results cached in database, served to frontend
