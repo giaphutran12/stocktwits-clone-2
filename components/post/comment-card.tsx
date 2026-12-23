@@ -1,5 +1,6 @@
 "use client";
 
+import { handleOf } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 
 /**
@@ -96,7 +97,7 @@ function getInitials(name: string | null, username: string | null): string {
 export function CommentCard({ comment }: CommentCardProps) {
   const { user, content, createdAt } = comment;
   const displayName = user.name || user.username || "Anonymous";
-  const displayUsername = user.username ? `@${user.username}` : "";
+  const displayUsername = handleOf(user.username);
 
   return (
     <div className="flex gap-2.5 py-3">
