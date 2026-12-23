@@ -1,5 +1,6 @@
 "use client";
 
+import { handleOf } from "@/lib/utils";
 import { useState } from "react";
 import Link from "next/link";
 import { useUser } from "@clerk/nextjs";
@@ -231,7 +232,7 @@ export function PostCard({ post }: PostCardProps) {
 
   const sentimentConfig = getSentimentConfig(sentiment);
   const displayName = author.name || author.username || "Anonymous";
-  const displayUsername = author.username ? `@${author.username}` : "";
+  const displayUsername = handleOf(author.username);
   const insightConfig = getInsightTypeConfig(insightType);
 
   // Check if we have any AI analysis data to display

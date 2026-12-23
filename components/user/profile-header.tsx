@@ -1,5 +1,6 @@
 "use client";
 
+import { handleOf } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
 
@@ -71,7 +72,7 @@ function formatJoinDate(dateString: string): string {
 export function ProfileHeader({ user }: ProfileHeaderProps) {
   // Display name: use their actual name if they have one, otherwise use username
   const displayName = user.name || user.username;
-  const displayUsername = `@${user.username}`;
+  const displayUsername = handleOf(user.username);
 
   return (
     <Card className="mb-6">
@@ -91,7 +92,9 @@ export function ProfileHeader({ user }: ProfileHeaderProps) {
           {/* Name and Username */}
           <div className="flex-1 space-y-1">
             <h1 className="text-2xl font-bold">{displayName}</h1>
-            <p className="text-muted-foreground">{displayUsername}</p>
+            {displayUsername && (
+              <p className="text-muted-foreground">{displayUsername}</p>
+            )}
           </div>
         </div>
 

@@ -3,6 +3,7 @@ import { Metadata } from "next";
 import { ProfileHeader } from "@/components/user/profile-header";
 import { PostList } from "@/components/post/post-list";
 import { db } from "@/lib/db";
+import { handleOf } from "@/lib/utils";
 
 /**
  * User Profile Page
@@ -37,7 +38,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { username } = await params;
 
   return {
-    title: `@${username} | Stolk`,
+    title: `${handleOf(username) || "Profile"} | Stolk`,
   };
 }
 
